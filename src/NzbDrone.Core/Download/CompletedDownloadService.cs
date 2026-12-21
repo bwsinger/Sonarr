@@ -38,6 +38,7 @@ namespace NzbDrone.Core.Download
         private readonly IEpisodeService _episodeService;
         private readonly IMediaFileService _mediaFileService;
         private readonly IRejectedImportService _rejectedImportService;
+        private readonly IDiskProvider _diskProvider;
         private readonly Logger _logger;
 
         public CompletedDownloadService(IEventAggregator eventAggregator,
@@ -50,6 +51,7 @@ namespace NzbDrone.Core.Download
                                         IEpisodeService episodeService,
                                         IMediaFileService mediaFileService,
                                         IRejectedImportService rejectedImportService,
+                                        IDiskProvider diskProvider,
                                         Logger logger)
         {
             _eventAggregator = eventAggregator;
@@ -62,6 +64,7 @@ namespace NzbDrone.Core.Download
             _episodeService = episodeService;
             _mediaFileService = mediaFileService;
             _rejectedImportService = rejectedImportService;
+            _diskProvider = diskProvider;
             _logger = logger;
         }
 
@@ -215,10 +218,17 @@ namespace NzbDrone.Core.Download
 
         public bool VerifyImport(TrackedDownload trackedDownload, List<ImportResult> importResults)
         {
-            var allEpisodesImported = importResults.Where(c => c.Result == ImportResultType.Imported)
-                                                   .SelectMany(c => c.ImportDecision.LocalEpisode.Episodes)
-                                                   .Count() >= Math.Max(1,
-                                          trackedDownload.RemoteEpisode.Episodes.Count);
+            var importedResults = importResults.Where(result => result.Result == ImportResultType.Imported).ToList();
+            var importedEpisodeIds = importedResults.SelectMany(result => result.ImportDecision.LocalEpisode.Episodes)
+                .Select(episode => episode.Id)
+                .ToHashSet();
+            var expectedEpisodes = trackedDownload.RemoteEpisode.Episodes;
+            if (expectedEpisodes == null || expectedEpisodes.Count == 0 || expectedEpisodes.Any(episode => episode == null || episode.Id <= 0))
+            {
+                return false;
+            }
+
+            var allEpisodesImported = expectedEpisodes.All(episode => importedEpisodeIds.Contains(episode.Id));
 
             var historyItems = _historyService.FindByDownloadId(trackedDownload.DownloadItem.DownloadId)
                 .OrderByDescending(h => h.Date)
@@ -234,7 +244,7 @@ namespace NzbDrone.Core.Download
 
                 _eventAggregator.PublishEvent(new DownloadCompletedEvent(trackedDownload,
                     trackedDownload.RemoteEpisode.Series.Id,
-                    importResults.Where(c => c.Result == ImportResultType.Imported).Select(c => c.EpisodeFile).ToList(),
+                    importedResults.Select(result => result.EpisodeFile).ToList(),
                     releaseInfo));
 
                 return true;
@@ -249,11 +259,27 @@ namespace NzbDrone.Core.Download
             // Since imports should be relatively fast and these types of data changes are infrequent this should be quite
             // safe, but commenting for future benefit.
 
-            var atLeastOneEpisodeImported = importResults.Any(c => c.Result == ImportResultType.Imported);
+            var atLeastOneEpisodeImported = importedResults.Count > 0;
             var allEpisodesImportedInHistory = _trackedDownloadAlreadyImported.IsImported(trackedDownload, historyItems);
 
             if (allEpisodesImportedInHistory)
             {
+                var expectedIds = expectedEpisodes.Select(episode => episode.Id).ToHashSet();
+                var episodes = _episodeService.GetEpisodes(expectedIds);
+                var files = _mediaFileService.GetFiles(episodes.Select(episode => episode.EpisodeFileId).Where(id => id > 0).Distinct());
+                var filesOnDisk = files.Where(file => file.SeriesId == trackedDownload.RemoteEpisode.Series.Id &&
+                    file.RelativePath.IsNotNullOrWhiteSpace() &&
+                    _diskProvider.FileExists(Path.Combine(trackedDownload.RemoteEpisode.Series.Path, file.RelativePath)))
+                    .Select(file => file.Id)
+                    .ToHashSet();
+
+                if (!expectedIds.SetEquals(episodes.Select(episode => episode.Id)) ||
+                    episodes.Any(episode => !filesOnDisk.Contains(episode.EpisodeFileId)))
+                {
+                    _logger.Debug("Import history exists but expected episode files are missing for {0}", trackedDownload.DownloadItem.Title);
+                    return false;
+                }
+
                 // Log different error messages depending on the circumstances, but treat both as fully imported, because that's the reality.
                 // The second message shouldn't be logged in most cases, but continued reporting would indicate an ongoing issue.
 
@@ -272,9 +298,6 @@ namespace NzbDrone.Core.Download
                            .WriteSentryWarn("DownloadHistoryIncomplete")
                            .Log();
                 }
-
-                var episodes = _episodeService.GetEpisodes(trackedDownload.RemoteEpisode.Episodes.Select(e => e.Id));
-                var files = _mediaFileService.GetFiles(episodes.Select(e => e.EpisodeFileId).Where(i => i > 0).Distinct());
 
                 trackedDownload.State = TrackedDownloadState.Imported;
                 _eventAggregator.PublishEvent(new DownloadCompletedEvent(trackedDownload, trackedDownload.RemoteEpisode.Series.Id, files, releaseInfo));

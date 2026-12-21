@@ -60,7 +60,14 @@ namespace NzbDrone.Core.Download
 
                     if (enableCompletedDownloadHandling && trackedDownload.State == TrackedDownloadState.ImportPending)
                     {
-                        _completedDownloadService.Import(trackedDownload);
+                        if (trackedDownload.DownloadItem.Status == DownloadItemStatus.Completed)
+                        {
+                            _completedDownloadService.Import(trackedDownload);
+                        }
+                        else
+                        {
+                            trackedDownload.State = TrackedDownloadState.Downloading;
+                        }
                     }
 
                     if (trackedDownload.State == TrackedDownloadState.FailedPending)
@@ -70,6 +77,11 @@ namespace NzbDrone.Core.Download
                 }
                 catch (Exception e)
                 {
+                    if (trackedDownload.State == TrackedDownloadState.Importing)
+                    {
+                        trackedDownload.State = TrackedDownloadState.ImportPending;
+                    }
+
                     _logger.Debug(e, "Failed to process download: {0}", trackedDownload.DownloadItem.Title);
                 }
             }

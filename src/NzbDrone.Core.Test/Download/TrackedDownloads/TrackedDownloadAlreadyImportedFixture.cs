@@ -57,6 +57,16 @@ namespace NzbDrone.Core.Test.Download.TrackedDownloads
         }
 
         [Test]
+        public void should_not_complete_a_download_without_mapped_episodes()
+        {
+            GivenEpisodes(1);
+            GivenHistoryForEpisode(_episodes[0], EpisodeHistoryEventType.DownloadFolderImported);
+            _episodes.Clear();
+
+            Subject.IsImported(_trackedDownload, _historyItems).Should().BeFalse();
+        }
+
+        [Test]
         public void should_return_false_if_there_is_no_history()
         {
             GivenEpisodes(1);
