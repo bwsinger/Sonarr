@@ -24,9 +24,9 @@ namespace NzbDrone.Core.Download.TrackedDownloads
         {
             _logger.Trace("Checking if all episodes for '{0}' have been imported", trackedDownload.DownloadItem.Title);
 
-            if (historyItems.Empty())
+            if (historyItems.Empty() || trackedDownload.RemoteEpisode.Episodes.Empty())
             {
-                _logger.Trace("No history for {0}", trackedDownload.DownloadItem.Title);
+                _logger.Trace("No import history or mapped episodes for {0}", trackedDownload.DownloadItem.Title);
                 return false;
             }
 
