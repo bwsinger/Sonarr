@@ -131,3 +131,14 @@ DOTNET_PROCESSOR_COUNT=2 "$HOME/.local/share/arr-dev-dotnet/dotnet" test \
 - Validation: 2,720 affected parser/download/import tests passed; nine existing
   platform skips. Two independent reviewers approved the final changes after
   parser priority, single-file routing and pair-guard findings were resolved.
+
+## Licensed ImageSharp builds
+
+The cover resizer uses ImageSharp 3.2.1. Release builds require a valid
+Six Labors license. Set the MSBuild environment variable `SixLaborsLicenseFile`
+to the absolute path of your private license file outside the checkout before
+running the Release tests or `dev/build.sh`. Keep the file out of source control,
+the publish directory and container images. The license is only used at build time.
+
+The previous ImageSharp audit exceptions have been removed. Keep NuGet auditing
+enabled and verify the published dependency manifest after building.
