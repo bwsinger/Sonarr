@@ -15,7 +15,7 @@ LABEL org.opencontainers.image.source="https://github.com/bwsinger/Sonarr" \
       media-server.custom-features="zero-filled-video-recovery,import-minimum-score,numbered-episode-title"
 # Preserve the media probe. Replace the UI and self-contained runtime.
 RUN apk upgrade --no-cache \
-    && apk add --no-cache 'libxslt>=1.1.43-r4' 'libxml2>=2.13.9-r3' \
+    && apk add --no-cache 'sqlite-libs>=3.54.1-r2' 'libxslt>=1.1.43-r4' 'libxml2>=2.13.9-r3' \
     && find /app/sonarr/bin -mindepth 1 -maxdepth 1 ! -name ffprobe ! -name LICENSE ! -name LICENSE.md -exec rm -rf {} +
 COPY .dev-build/ /app/sonarr/bin/
 COPY --from=ui-build /src/_output/UI/ /app/sonarr/bin/UI/
